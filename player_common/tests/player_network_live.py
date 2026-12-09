@@ -43,6 +43,7 @@ class LiveLink:
         self.received = bytearray()
         self.expected_crc = None
         self.rows = []
+        self.complete_queries = set()
         self.capacity = None
         self.thread = threading.Thread(target=self.serve, daemon=True)
         self.thread.start()
@@ -64,8 +65,15 @@ class LiveLink:
                     self.statuses.append((op, packet[4]))
                     if packet[4]:
                         continue
-                    if op == 3 and len(body) > 8:
-                        self.rows.append(body[18:18+body[17]].decode('ascii', 'replace'))
+                    if op == 3:
+                        request = self.requests[seq][1]
+                        query = request[9:9+request[8]].decode('ascii')
+                        offset = int.from_bytes(request[4:8], 'little')
+                        next_row, total = struct.unpack_from('<II', body)
+                        if next_row >= total or offset % 6 == 5:
+                            self.complete_queries.add(query)
+                        if len(body) > 8:
+                            self.rows.append(body[18:18+body[17]].decode('ascii', 'replace'))
                     elif op == 4:
                         _, size, self.expected_crc = struct.unpack('<HII', body)
                         self.data = bytearray(size)
@@ -178,9 +186,13 @@ def main():
     parser.add_argument('--ca', type=Path, required=True)
     parser.add_argument('--host', default='uzenet.us')
     parser.add_argument('--port', type=int, default=34567)
-    parser.add_argument('--query', required=True, help='Search selecting one compatible live file')
+    parser.add_argument('--query', required=True, help='Search selecting compatible live files')
+    parser.add_argument('--expected-count', type=int, default=1, help='Expected first-page matches')
+    parser.add_argument('--result-index', type=int, default=0, help='Zero-based row to choose with the keyboard')
     args = parser.parse_args()
     assert 0 < len(args.query) <= 40 and args.query.isascii()
+    assert 1 <= args.expected_count <= 6
+    assert 0 <= args.result_index < args.expected_count
     project = args.project.resolve()
     symbols = {}
     for line in subprocess.check_output(['avr-nm', str(project/'default'/f'{args.name}.elf')], text=True).splitlines():
@@ -255,8 +267,8 @@ def main():
         key(ord('o'))
         run(10)
         key(ord('n'))
-        wait_until(lambda: any(op == 3 for op,_ in link.statuses))
-        run(60)
+        wait_until(lambda: '' in link.complete_queries)
+        run(6)
         print(args.name, 'live mount/list passed', flush=True)
         assert all(status == 0 for _,status in link.statuses), link.statuses
         arena = int.from_bytes(read('player_network_work',2),'little')
@@ -265,11 +277,15 @@ def main():
         for value in args.query.encode('ascii'):
             key(value)
         key(13)
-        wait_until(lambda: args.query in link.queries)
-        run(90)
-        assert read(arena+count_offset) == b'\1', ('query must select exactly one file', work)
+        wait_until(lambda: args.query in link.complete_queries)
+        run(6)
+        assert read(arena+count_offset)[0] == args.expected_count, ('unexpected search count', read(arena+count_offset)[0], work)
         command('SCREENSHOT '+str(work/'live-search.png'))
         print(args.name, 'typed search passed; downloading', flush=True)
+        key(26)  # Up selects the first row even after a multi-result search.
+        for _ in range(args.result_index):
+            key(28)
+        command('SCREENSHOT '+str(work/'live-choice.png'))
         key(13)
         wait_until(lambda: read('player_network_result',7)[5] == 1, 18000)
         wait_until(lambda: read('play_state')[0] & 2)
@@ -290,7 +306,7 @@ def main():
         assert any(value != 128 for value in read('mix_buf',262)), 'silent mixer'
         assert all(status == 0 for _,status in link.statuses), link.statuses[-10:]
         command('SCREENSHOT '+str(work/'live-playing.png'))
-        report = dict(player=args.name, server=f'{args.host}:{args.port}', tls_verified=True, mount=link.mount, query=args.query, bytes=len(link.data), capacity=link.capacity, crc32=f'{link.expected_crc:08x}', sha256=hashlib.sha256(link.data).hexdigest(), source_rows=sorted(set(link.rows)), checks=['live search','live download','packet CRC16','file CRC32','exact SPI bytes','advancing timer','non-silent mixer'], directory=str(work))
+        report = dict(player=args.name, server=f'{args.host}:{args.port}', tls_verified=True, mount=link.mount, query=args.query, expected_count=args.expected_count, selected_index=args.result_index, bytes=len(link.data), capacity=link.capacity, crc32=f'{link.expected_crc:08x}', sha256=hashlib.sha256(link.data).hexdigest(), source_rows=sorted(set(link.rows)), checks=['live search','live download','packet CRC16','file CRC32','exact SPI bytes','advancing timer','non-silent mixer'], directory=str(work))
         (work/'report.json').write_text(json.dumps(report,indent=2)+'\n')
         print(json.dumps(report),flush=True)
         command('QUIT')

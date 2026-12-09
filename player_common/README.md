@@ -95,7 +95,7 @@ one compatible file from that player's live export:
 ```sh
 python3 player_common/tests/player_network_live.py UzeMOD --project . \
   --emulator /path/to/cuzebox --cert /private/client.crt \
-  --key /private/client.key --ca /private/server-ca.crt --query name:agression
+  --key /private/client.key --ca /private/server-ca.crt --query name:agression_keygen_1
 ```
 
 The test uses 128 KiB SPI RAM and only the player's padded UZE in its initial SD
@@ -107,3 +107,8 @@ protocol. TLS keys remain on the host and are excluded from logs and reports.
 The shim coalesces outgoing application frames and drains OpenSSL's internally
 buffered records, independently of OS socket readiness. The default endpoint is
 `uzenet.us:34567`; `--host`/`--port` permit another deployed service.
+
+For a search returning multiple tracks, pass `--expected-count N` (one to six);
+`--result-index` chooses a particular row (zero-based). The default selects
+the first result. The fixture waits for the actual LIST page to
+complete, including a cold server-side archive lookup, before checking results.
