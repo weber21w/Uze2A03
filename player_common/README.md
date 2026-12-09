@@ -83,3 +83,27 @@ ports, separate click events, mixed devices, hotplug, pointer bounds and the
 keyboard Open/Escape controls. `--harness` reuses a previously built native
 fixture. The UNFS integration fixture's `--keyboard` option checks direct search
 entry, deletion and edit cancellation through the live player UI.
+
+## Live server validation
+
+`tests/player_network_live.py` runs a built AVR player against the real Room
+server through a small ESP UART/AT shim. Application traffic is forwarded
+unchanged over verified TLS; there is no local UNFS service or synthetic file
+response. Supply an existing member development identity and a query selecting
+one compatible file from that player's live export:
+
+```sh
+python3 player_common/tests/player_network_live.py UzeMOD --project . \
+  --emulator /path/to/cuzebox --cert /private/client.crt \
+  --key /private/client.key --ca /private/server-ca.crt --query name:agression
+```
+
+The test uses 128 KiB SPI RAM and only the player's padded UZE in its initial SD
+folder. It exercises keyboard Open/Network/search/select events, checks live
+packet and file CRCs, compares the complete SPI payload with the TLS replies,
+and verifies timer progress and non-silent mixer output. Keyboard events enter
+after decoding; the separate native input fixture checks the keyboard wire
+protocol. TLS keys remain on the host and are excluded from logs and reports.
+The shim coalesces outgoing application frames and drains OpenSSL's internally
+buffered records, independently of OS socket readiness. The default endpoint is
+`uzenet.us:34567`; `--host`/`--port` permit another deployed service.
