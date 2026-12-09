@@ -3,7 +3,7 @@
 UzeMOD maintains the canonical copy. Each repository carries identical sources
 so it builds independently with the unmodified upstream kernel. UzeMOD, UzePSG,
 UzeGBP, UzeVBP, UzeWSP, UzePOKEY and Uze2A03 share this directory and the vendored
-UNFS client. UzeSID uses only `title_scroll.h`; its specialized mixer remains.
+UNFS client. UzeSID shares the title scroller and input module; its specialized mixer remains.
 
 - `vgm_metadata.h`: bounded GD3 decoding through a caller-supplied byte reader.
   All eleven fields use the same UTF-16LE conversion and filename fallback.
@@ -53,3 +53,33 @@ emulated UART bridge. Supply `--project`, `--emulator` and `--server-tree`.
 cancellation and bundled fallback. Emulator transfer rates are not hardware
 throughput measurements. UzePSG's `make -C default test-common` checks metadata
 bounds and scrolling with host sanitizers. These tests do not modify the kernel.
+
+## Shared input
+
+`player_input.c/.h`, `player_keyboard.c/.h` and `player_input.mk` are also used
+by UzeSID. Joypads and mice work on both controller ports; the Uzebus keyboard
+uses port 2. Keyboard polling is confined to the post-VSync callback and a bus
+ownership guard protects the full mouse read. The compact set-2 decoder supports
+independent Shift keys, Caps Lock, extended navigation and the stock ASCII key
+values. Newer keyboard interface IDs and legacy zero-ID replies are accepted.
+
+Mouse buttons are normalized to `PLAYER_BTN_MOUSE_LEFT/RIGHT`, separate from
+the raw SNES bit positions that overlap joypad X/A. Signed motion and clamping
+are shared too. Keyboard arrows move by one tile; Enter/Space activate, O opens
+the file browser and Escape cancels. In Network, S searches, N opens Network
+from SD and Page Up/Page Down page. Physical text entry supports Backspace/Delete,
+Enter to accept and Escape to roll back the current edit.
+
+Run `make -C default test-input` for the decoder's sanitizer checks. For the real
+AVR controller/keyboard bus integration test, build the player and run:
+
+```sh
+python3 player_common/tests/player_input_integration.py UzeMOD --project . --emulator-tree /path/to/cuzebox-ex
+```
+
+The fixture uses the emulator's native core in an isolated directory containing
+only the UZE. It exercises keyboard make/break decoding, key repeat, both mouse
+ports, separate click events, mixed devices, hotplug, pointer bounds and the
+keyboard Open/Escape controls. `--harness` reuses a previously built native
+fixture. The UNFS integration fixture's `--keyboard` option checks direct search
+entry, deletion and edit cancellation through the live player UI.

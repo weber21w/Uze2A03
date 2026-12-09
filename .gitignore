@@ -24,3 +24,7 @@ dep/
 /default/*.pack.properties*
 
 /default/*.[mM][oO][dD]
+
+/default/player_keyboard_test
+
+__pycache__/

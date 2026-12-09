@@ -1,7 +1,7 @@
 import binascii
 import sys,threading,socket,struct,time,json,subprocess,ctypes,tempfile,shutil,argparse,os
 from pathlib import Path
-parser=argparse.ArgumentParser();parser.add_argument('name');parser.add_argument('--project',type=Path);parser.add_argument('--server-tree',type=Path,required=True);parser.add_argument('--emulator',type=Path,required=True);parser.add_argument('--cancel',choices=['connect','browse','download']);parser.add_argument('--corrupt',action='store_true');parser.add_argument('--legacy',action='store_true');parser.add_argument('--sd-subdir',action='store_true');args=parser.parse_args()
+parser=argparse.ArgumentParser();parser.add_argument('name');parser.add_argument('--project',type=Path);parser.add_argument('--server-tree',type=Path,required=True);parser.add_argument('--emulator',type=Path,required=True);parser.add_argument('--cancel',choices=['connect','browse','download']);parser.add_argument('--corrupt',action='store_true');parser.add_argument('--keyboard',action='store_true');parser.add_argument('--legacy',action='store_true');parser.add_argument('--sd-subdir',action='store_true');args=parser.parse_args()
 name=args.name;folder_name='Uze2A03Mixer'if name=='Uze2A03'else name
 project=(args.project or Path(__file__).resolve().parents[2]).resolve()
 server_tree=args.server_tree.resolve()
@@ -98,6 +98,11 @@ with(d/'emulator.log').open('w')as output:
    cmd('RUN_FRAMES '+str(n));until=time.monotonic()+n/30+15
    while not cmd('GET_STATE')['paused']:
     assert time.monotonic()<until;time.sleep(.04)
+  def type_key(value):write(symbols['player_keyboard']+2,[value]);run(3)
+  def cancel():
+   if args.keyboard:
+    cmd('SET_INPUT 0 0 2');type_key(27)
+   else:cmd('SET_INPUT 0 1 2')
   for text in ['SERIAL_SET ROUTE 0','SERIAL_SET TCP_HOST 127.0.0.1',f'SERIAL_SET TCP_PORT {port}','SERIAL_SET TCP_MODE 0','SERIAL_SET ROUTE 5']:cmd(text)
   run(700)
   assert int.from_bytes(bytes(read('detected_ram',4)),'little')==131072
@@ -109,7 +114,7 @@ with(d/'emulator.log').open('w')as output:
    cmd('WRITE_MEM SPIRAM 130560 '+' '.join(map(str,b'/SUBDIR\0')))
   cmd('SET_INPUT 0 2048 2')
   if args.cancel=='connect':
-   run(100);cmd('SET_INPUT 0 1 2');run(180)
+   run(100);cancel();run(180)
    assert read('play_state')[0]&3==before&3
    assert read('ptime_sec')[0]>=30
    print('PASS',name,'cancel connect',d,flush=True);cmd('QUIT');sys.exit(0)
@@ -118,14 +123,25 @@ with(d/'emulator.log').open('w')as output:
   cmd('SCREENSHOT '+str(d/'browser.png'))
   assert read(arena+count_offset)[0]==1,(name,'browser count',read(arena+count_offset),log[-10:],d)
   if args.cancel=='browse':
-   cmd('SET_INPUT 0 1 2');run(180);assert read('play_state')[0]&3==before&3;assert read('ptime_sec')[0]>=30
+   cancel();run(180);assert read('play_state')[0]&3==before&3;assert read('ptime_sec')[0]>=30
    print('PASS',name,'cancel browse',d,flush=True);cmd('QUIT');sys.exit(0)
-  cmd('SET_INPUT 0 512 2');run(5);write(arena+query_offset,list(b'AUTHOR:ALI\0'));cmd('SET_INPUT 0 8 2');run(60);cmd('SET_INPUT 0 0 2');run(2)
+  if args.keyboard:
+   # Decoder/wire behavior is tested separately by player_input_integration.py.
+   # Inject decoded events here to exercise the editor through the real UI.
+   type_key(ord('s'))
+   for value in b'AUTHOR:ALX':type_key(value)
+   type_key(8);type_key(ord('I'));type_key(13);run(60)
+   assert bytes(read(arena+query_offset,11)).split(b'\0')[0]==b'AUTHOR:ALI'
+   # Escape must restore the previously accepted query, not the partial edit.
+   type_key(ord('s'));type_key(ord('Z'));type_key(27);run(60)
+   assert bytes(read(arena+query_offset,11)).split(b'\0')[0]==b'AUTHOR:ALI'
+  else:
+   cmd('SET_INPUT 0 512 2');run(5);write(arena+query_offset,list(b'AUTHOR:ALI\0'));cmd('SET_INPUT 0 8 2');run(60);cmd('SET_INPUT 0 0 2');run(2)
   assert read(arena+count_offset)[0]==1,(log[-10:],d)
   cmd('SET_INPUT 0 256 2')
   if args.cancel=='download':
    run(12);assert read(symbols['player_network_result']+4)==[1],('not dirty yet',d)
-   cmd('SET_INPUT 0 1 2');run(200)
+   cancel();run(200)
    assert read(symbols['player_network_result']+5)==[0]
    cmd('SCREENSHOT '+str(d/'fallback.png'))
    assert read('play_state')[0]&2,('no fallback',read('play_state'),d)

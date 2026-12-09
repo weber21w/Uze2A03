@@ -6,6 +6,7 @@
 #include <string.h>
 #include <avr/pgmspace.h>
 #include "player_network.h"
+#include "player_input.h"
 #include "player_text.h"
 #include "uzenet_boot_client.h"
 static PlayerNetworkWorkspace *player_network_work;
@@ -58,7 +59,7 @@ static const char *PlayerNetworkError(u8 result){
 }
 static void PlayerNetworkShowError(u8 error){
     PlayerNetworkMessage(PlayerNetworkError(error));
-    for(;;){WaitVsync(1);if(PlayerNetworkPollInput()&(BTN_A|BTN_Y|BTN_B|BTN_MOUSE_LEFT))break;}
+    for(;;){WaitVsync(1);if(PlayerNetworkPollInput()&(BTN_A|BTN_Y|BTN_B|PLAYER_BTN_MOUSE_LEFT))break;}
 }
 static PlayerNetworkRow *PlayerNetworkRowAt(u8 row){
 #if PLAYER_NETWORK_SPI_ROWS
@@ -116,6 +117,10 @@ static u8 PlayerNetworkEditSearch(void){
         WaitVsync(1);
         u8 oldx=sprites[0].x,oldy=sprites[0].y;
         u16 hit=PlayerNetworkPollInput();
+        u8 typed=player_input_key;
+        if(typed==PLAYER_KEY_ENTER)return 1;
+        if(typed==PLAYER_KEY_BACKSPACE||typed==PLAYER_KEY_DELETE){u8 n=strlen(query);if(n)query[n-1]=0;continue;}
+        if(typed>=32&&typed<127){u8 n=strlen(query);if(n<UF_QUERY_MAX){query[n]=typed;query[n+1]=0;}continue;}
         if(!((ReadJoypad(0)|ReadJoypad(1))&MOUSE_SIGNATURE)){
             sprites[0].x=oldx;sprites[0].y=oldy;
             if(hit&BTN_LEFT)key=key?key-1:38;
@@ -131,7 +136,7 @@ static u8 PlayerNetworkEditSearch(void){
         if(hit&BTN_START)return 1;
         u8 len=strlen(query);
         if(hit&BTN_X){if(len)query[len-1]=0;continue;}
-        if(hit&(BTN_Y|BTN_A|BTN_MOUSE_LEFT)){
+        if(hit&(BTN_Y|BTN_A|PLAYER_BTN_MOUSE_LEFT)){
             u8 x=sprites[0].x/8,y=sprites[0].y/8;
             if(y==13){if(x<8)return 1;else if(x<14){if(len)query[len-1]=0;}else if(x<23)query[0]=0;else{memcpy(query,saved,sizeof(saved));return 0;}}
             else if(y>=5&&y<=10&&x>=2){u8 col=(x-2)/4,idx=(y-5)*7+col;if(col<7&&idx<39&&len<UF_QUERY_MAX){query[len]=pgm_read_byte(keys+idx);query[len+1]=0;}}
@@ -217,7 +222,7 @@ u8 PlayerNetworkBrowse(void *workspace,const PlayerNetworkConfig *config,u32 cap
         if(hit&BTN_UP){if(w->selected)w->selected--;sprites[0].y=(4+w->selected)*8;}
         if(hit&BTN_DOWN){if(w->selected+1<w->count)w->selected++;sprites[0].y=(4+w->selected)*8;}
         u8 row=sprites[0].y/8;if(row>=4&&row<4+w->count)w->selected=row-4;
-        u8 click=(hit&(BTN_Y|BTN_A|BTN_MOUSE_LEFT))!=0;
+        u8 click=(hit&(BTN_Y|BTN_A|PLAYER_BTN_MOUSE_LEFT))!=0;
         u8 search=(hit&BTN_X)||(click&&PlayerNetworkButtonHit(1,13,7,1));
         u8 prev=(hit&BTN_SL)||(click&&PlayerNetworkButtonHit(10,13,5,1));
         u8 next=(hit&BTN_SR)||(click&&PlayerNetworkButtonHit(17,13,5,1));
@@ -227,7 +232,7 @@ u8 PlayerNetworkBrowse(void *workspace,const PlayerNetworkConfig *config,u32 cap
         else if(next){if(w->next<w->total){w->offset=w->next;result=PlayerNetworkPage();}}
         else if(back){if(w->depth){w->directory=w->parents[--w->depth];w->offset=0;w->query[0]=0;result=PlayerNetworkPage();}else break;}
         else if(click&&w->count){
-            if((hit&BTN_MOUSE_LEFT)&&(row<4||row>=4+w->count))continue;
+            if((hit&PLAYER_BTN_MOUSE_LEFT)&&(row<4||row>=4+w->count))continue;
             PlayerNetworkRow *r=PlayerNetworkRowAt(w->selected);
             if(r->kind){if(w->depth>=6){result=UF_TOO_LARGE;break;}w->parents[w->depth++]=w->directory;w->directory=r->id;w->offset=0;w->query[0]=0;result=PlayerNetworkPage();}
             else{result=PlayerNetworkDownload();loaded=!result;break;}

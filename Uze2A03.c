@@ -1,4 +1,5 @@
 #include "Uze2A03.h"
+#include "player_common/player_input.h"
 #include "player_config.h"
 #include "player_common/vgm_metadata.h"
 #include "player_common/title_scroll.h"
@@ -186,6 +187,7 @@ void Intro(){
 
 
 int main(){
+    PlayerInputInit();
 	SetFontTilesIndex(0);
 	SetTileTable(tile_data);
 	SetSpritesTileTable(tile_data);
@@ -255,54 +257,6 @@ MAIN_FAIL:
 }
 
 
-static void InputDeviceHandler(){//requires the kernel to *NOT* read controllers during VSYNC
-	u8 i;
-	joypad1_status_lo = joypad2_status_lo = joypad1_status_hi = joypad2_status_hi = 0;
-
-	JOYPAD_OUT_PORT |= _BV(JOYPAD_LATCH_PIN);//latch controllers
-	for(i=0; i<8+1; i++)//7 seems to glitch
-		Wait200ns();
-	JOYPAD_OUT_PORT&=~(_BV(JOYPAD_LATCH_PIN));//unlatch controllers
-
-	for(i=0; i<16; i++){//read button states from the shift registers
-		joypad1_status_lo >>= 1;
-		joypad2_status_lo >>= 1;
-
-		JOYPAD_OUT_PORT &= ~(_BV(JOYPAD_CLOCK_PIN));//pulse clock pin
-
-		if((JOYPAD_IN_PORT&(1<<JOYPAD_DATA1_PIN)) == 0)
-			joypad1_status_lo |= (1<<15);
-		if((JOYPAD_IN_PORT&(1<<JOYPAD_DATA2_PIN)) == 0)
-			joypad2_status_lo |= (1<<15);
-
-		JOYPAD_OUT_PORT |= _BV(JOYPAD_CLOCK_PIN);
-		for(u8 j=0; j<33+1; j++)//32 seems to glitch?
-			Wait200ns();
-	}
-
-	if(joypad1_status_lo == (BTN_START+BTN_SELECT+BTN_Y+BTN_B) || joypad2_status_lo == (BTN_START+BTN_SELECT+BTN_Y+BTN_B))
-		SoftReset();
-
-	for(i=0; i<8+1; i++)//wait 1.6us, any less and it glitches
-		Wait200ns();
-
-	for(i=0; i<16; i++){//Read extended mouse data on both ports(it's fine if there is no mouse there)
-		joypad1_status_hi <<= 1;
-		joypad2_status_hi <<= 1;
-		JOYPAD_OUT_PORT &= ~(_BV(JOYPAD_CLOCK_PIN));//pulse clock pin(no delay required on Hyperkin)
-
-		if((JOYPAD_IN_PORT&(1<<JOYPAD_DATA1_PIN)) == 0)
-			joypad1_status_hi |= 1;
-		if((JOYPAD_IN_PORT&(1<<JOYPAD_DATA2_PIN)) == 0)
-			joypad2_status_hi |= 1;
-
-		JOYPAD_OUT_PORT |= _BV(JOYPAD_CLOCK_PIN);
-		for(u8 j=0; j<33+1; j++)//32 seems to glitch?
-			Wait200ns();
-	}
-}
-
-
 static void DrawWindow(u8 x, u8 y, u8 w, u8 h, const char *title, const char *lb, const char *rb){
 	SetTile(x+0,y+0,TILE_WIN_TLC);
 	SetTile(x+w,y+0,TILE_WIN_TRC);
@@ -338,79 +292,13 @@ static void DrawWindow(u8 x, u8 y, u8 w, u8 h, const char *title, const char *lb
 
 
 static void UpdateCursor(u8 ylimit){
-	InputDeviceHandler();
-	oldpad = pad;
-	pad = ReadJoypad(0);
-	u8 speed;
-	if(pad & BTN_SR)
-		speed = 1;
-	else
-		speed = 2;
-
-	if((pad & BTN_LEFT)){
-		if(sprites[0].x < speed)
-			sprites[0].x = 0;
-		else
-			sprites[0].x -= speed;
-	}else if((pad & BTN_RIGHT)){
-		if(sprites[0].x+speed > (SCREEN_TILES_H*TILE_WIDTH)-9)
-			sprites[0].x = (SCREEN_TILES_H*TILE_WIDTH)-9;
-		else
-			sprites[0].x += speed;
-	}
-
-	if((pad & BTN_UP)){
-		if(sprites[0].y < speed)
-			sprites[0].y = 0;
-		else
-			sprites[0].y -= speed;
-	}else if((pad & BTN_DOWN)){
-		if(sprites[0].y+8+speed > ylimit+3)
-			sprites[0].y = ylimit-8+3;
-		else
-			sprites[0].y += speed;
-	}
-
-	for(u8 i=0; i<2; i++){
-		u16 p = ReadJoypad(i);
-		if(!(p & MOUSE_SIGNATURE))
-			continue;
-
-		u8 xsign,ysign;
-		u16 deltax,deltay;
-		if(i == 0){
-			deltax = (joypad1_status_hi & 0b0000000001111111);
-			deltay = (joypad1_status_hi & 0b0111111100000000)>>8;
-			xsign = (joypad1_status_hi & 0b1000000000000000)?1:0;
-			ysign = (joypad1_status_hi & 0b0000000010000000)?1:0;
-		}else{
-			deltax = (joypad2_status_hi & 0b0000000001111111);
-			deltay = (joypad2_status_hi & 0b0111111100000000)>>8;
-			xsign = (joypad2_status_hi & 0b1000000000000000)?1:0;
-			ysign = (joypad2_status_hi & 0b0000000010000000)?1:0;
-		}
-		if(xsign){//right mouse movement
-			deltax = -deltax;
-			(u16)(deltax += sprites[0].x);
-			(u16)(sprites[0].x = (deltax < 0)?0:deltax);
-		}else{//left mouse movement
-			(u16)(deltax += sprites[0].x);
-			(u16)(sprites[0].x = (deltax > (SCREEN_TILES_H*TILE_WIDTH)-8)?(SCREEN_TILES_H*TILE_WIDTH)-8:deltax);
-		}
-		if(ysign){//up mouse movement
-			deltay = -deltay;
-			(u16)(deltay += sprites[0].y);
-			(u16)(sprites[0].y = (deltay < 0)?0:deltay);
-		}else{//down mouse movement
-			(u16)(deltay += sprites[0].y);
-			(u16)(sprites[0].y = (deltay > ylimit-4)?(ylimit-4):deltay);
-		}
-	}
+    PlayerInputUpdate(&pad,&oldpad,ylimit);
 }
 
 
 static void PlayerInterface(){
 	UpdateCursor(24);
+    if(player_input_key=='o'||player_input_key=='O'){FileSelectWindow();return;}
 
 	u8 btn,newclick=0;
 	if(sprites[0].y >= (CONT_BAR_Y+CONT_BTN_H) || sprites[0].x < CONT_BAR_X || sprites[0].x >= CONT_BAR_X+CONT_BAR_W)
@@ -419,7 +307,7 @@ static void PlayerInterface(){
 		btn = (sprites[0].x-CONT_BAR_X)/CONT_BTN_W;
 
 	static u8 lastbtn = 255;
-	if((pad & (BTN_Y|BTN_MOUSE_LEFT)) && !(oldpad & (BTN_Y|BTN_MOUSE_LEFT))){
+	if((pad & (BTN_Y|PLAYER_BTN_MOUSE_LEFT)) && !(oldpad & (BTN_Y|PLAYER_BTN_MOUSE_LEFT))){
 		lastbtn = btn;
 		newclick = 1;
 	}
@@ -810,6 +698,7 @@ static void FileSelectWindow(){
 	while(1){
 		WaitVsync(1);
 		UpdateCursor(SCREEN_TILES_V*TILE_HEIGHT);
+        if(player_input_key==PLAYER_KEY_ESCAPE)goto FILE_SELECT_END;
 #if PLAYER_NETWORK
         if((pad & BTN_SR) && !(oldpad & BTN_SR)){
             PlayerBrowseNetwork();
@@ -820,7 +709,7 @@ static void FileSelectWindow(){
 		u8 click = 0;
 		if(lastclick < 20)
 			lastclick++;
-		if(pad & (BTN_Y|BTN_SL|BTN_SR|BTN_MOUSE_LEFT) && !(oldpad & (BTN_Y|BTN_SL|BTN_SR|BTN_MOUSE_LEFT)))
+		if(pad & (BTN_Y|BTN_SL|BTN_SR|PLAYER_BTN_MOUSE_LEFT) && !(oldpad & (BTN_Y|BTN_SL|BTN_SR|PLAYER_BTN_MOUSE_LEFT)))
 			click = 1;
 
 		if(layer == 0){

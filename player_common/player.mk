@@ -37,6 +37,7 @@ endif
 	@printf '%s\n' '$(KERNEL_DIR)|$(KERNEL_OPTIONS)|$(CFLAGS)|$(UZENET_CLIENT_DIR)' > $@.tmp
 	@cmp -s $@.tmp $@ || mv $@.tmp $@
 	@rm -f $@.tmp
+include $(PLAYER_COMMON_DIR)/player_input.mk
 $(OBJECTS): .player-build-config
 all: check-size check-ram
 .PHONY: check-size check-ram player-config-force
@@ -64,4 +65,4 @@ $(PACK_INFO): $(INFO) player-config-force
 clean: player-clean
 .PHONY: player-clean
 player-clean:
-	-rm -f .player-build-config .player-build-config.tmp $(PACK_INFO) $(PACK_INFO).tmp player_network.o player_network_platform.o unfs_client.o uzenet_boot_client.o player_pcm_mixer.o
+	-rm -f .player-build-config .player-build-config.tmp $(PACK_INFO) $(PACK_INFO).tmp player_network.o player_network_platform.o unfs_client.o uzenet_boot_client.o player_pcm_mixer.o player_input.o player_keyboard.o
