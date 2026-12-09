@@ -1,0 +1,9 @@
+Shared Uzenet client snapshot used by the Uzebox music players.
+
+Includes the UNFS client/wire definitions, saved-link bootstrap and ROM identity
+marker from the sibling uzenet-master source tree. The source layout is retained
+for relative includes. License: GNU GPL version 3 or later; see COPYING and the
+source notices. SHA256SUMS.json identifies this snapshot.
+
+The default build uses these sources. UZENET_CLIENT_DIR can select a compatible
+external Uzenet client checkout instead.

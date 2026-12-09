@@ -1,0 +1,8 @@
+{
+  "uzenet-uzebox-client/unfs_client.c": "34a93d8e377864d03b6ad8c6ca41a195bf675c55431735857e58dd5eef9355f2",
+  "uzenet-uzebox-client/unfs_client.h": "befe4d86949d39d5352e300f3c7c72d862ef173ee8284b41c3c856407f9fbab8",
+  "uzenet-uzebox-client/uzenet_boot_client.c": "f9ea1c3a533b7976ad045130c39f22a722acab11dd83e015166291d64674af0d",
+  "uzenet-uzebox-client/uzenet_boot_client.h": "42216a69cae318fcb4b5e01aebbc6b93a6224197dbfddce0fac7f53ed241290f",
+  "uzenet-uzebox-client/uzenet_rom_identity.h": "4c9a62e509842ed05b796de4780c9fd0e7679e6a900f1f0fedf8f11ca706d311",
+  "uzenet-common/unfs_protocol.h": "7a9a134ebdf5a660435ba760ae0523d5f5fa91feeefc125cdb353d64a9696a9b"
+}

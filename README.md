@@ -29,13 +29,13 @@ See discussion on the [Uzebox forums](https://uzebox.org/forums/viewtopic.php?t=
 
 ## Usage
 
-1. Copy **`.VGM`** files to your SD card. (VGZ is **not** supported yet.)
-2. Boot Uzebox, open the file selector, and pick a track.
+1. Copy the single padded **`Uze2A03.uze`** to the SD card and boot it. The bundled NES diagnostic plays automatically.
+2. Open the browser for optional loose `.VGM` tracks or press R for Network. VGZ is not supported.
 3. Controls: pause/play/FF, volume, skin. Timer shows MM:SS:ff.
 
 ## Technical Notes
 
-- **Mixer rate:** `262 * 60 = 15720 Hz` (Uzebox line rate).  
+- **Mixer rate:** `262 * 60 = 15720 Hz` (Uzebox line rate).
   CPU cycles per sample ≈ `1789773 / 15720` with remainder carry.
 - **VGM timing:** 44.1 kHz “wait” ticks are converted to mixer samples with fractional carry to preserve timing over long runs.
 - **DMC:** Implements proper buffer fetch / bit‑shifter behavior, start/loop semantics, and immediate fetch on $4015 enable when the buffer is empty. Uses a **256‑byte** local cache for glitch‑free playback.
@@ -45,17 +45,33 @@ See discussion on the [Uzebox forums](https://uzebox.org/forums/viewtopic.php?t=
 ## Roadmap
 
 - **VGZ** (gzip) decompression for compressed tracks.
-- Optional filename/title metadata improvements.
+- Shared GD3 titles and scrolling are implemented.
 - More UI polish / playlist support.
 
 ## Credits
 
-- Initial APU structure and variable naming inspired by the ESP32 **“cartridge”** 2A03 project by **Connor Nishijima**.  
-  GitHub: https://github.com/connornishijima  
+- Initial APU structure and variable naming inspired by the ESP32 **“cartridge”** 2A03 project by **Connor Nishijima**.
+  GitHub: https://github.com/connornishijima
   (Add a direct repo link here if/when confirmed.)
 - Uzebox, Petit FatFs, and community resources for platform support.
 
 ## License
 
-This repository is licensed under **GPL‑3.0**.  
+This repository is licensed under **GPL‑3.0**.
 Please retain the credit above to the original author whose ideas and structure inspired this port. If you copy code from any third‑party repository, ensure you also comply with that project’s license.
+
+## Shared networking
+
+Open the SD browser and press **R** to browse the player’s UNFS music mount.
+Use UNTool to configure the saved Wi-Fi/account/TLS connection. Search includes
+filenames, embedded GD3 metadata and curated server descriptions; for example,
+`author:alice` or `game:demo`. Transfers pause audio and validate packet and file
+checksums. Cancelling a partial download reloads the bundled fallback.
+
+`make -C default PLAYER_NETWORK=0` omits networking and its UART buffers.
+The default uses 115200 baud temporarily; `PLAYER_NETWORK_BAUD=9600` keeps the
+saved baud. Build flags, the PCM backend, GD3 decoding, title scrolling and the
+network browser are maintained together in [player_common](player_common/README.md).
+Every repository includes its own copy and builds with the unmodified upstream
+kernel. Deploy only the padded `.uze`; packrom appends its bundled data using
+`dependency=`. No separate runtime data file is required.

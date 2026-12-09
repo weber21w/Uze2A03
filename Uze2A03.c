@@ -1,5 +1,12 @@
 #include "Uze2A03.h"
+#include "player_config.h"
+#include "player_common/vgm_metadata.h"
+#include "player_common/title_scroll.h"
+#include "player_common/player_network_adapter.h"
 
+
+static u8 song_title_len, song_title_scroll, song_title_hold, song_title_tick;
+static void UpdateCurrentTitleFromLoadedVGM(void);
 
 static void SilenceBuffer(){
 	for(u16 i=0; i<262*2; i++)
@@ -128,9 +135,11 @@ static FRESULT load_vgm(u8 reload){
 	SpiRamReadInto(0,0,as8,32);//get file to open(GUI places the selection at 0)
 
 
+    u32 file_offset=strcmp_P((char*)as8,PSTR(PLAYER_ROM_PATH))==0?61952UL:0;
 	FRESULT fr = pf_open((const char *)as8);
-	if(fr)
-		return fr;
+	if(fr) return fr;
+    if(fs.fsize<=file_offset || fs.fsize-file_offset>detected_ram-VGM_BASE_ADDR-512UL) return FR_DISK_ERR;
+    fr=pf_lseek(file_offset);if(fr)return fr;
 
 	while(rcv_spi() != 0xFF);
 	SD_DESELECT();
@@ -142,7 +151,7 @@ static FRESULT load_vgm(u8 reload){
 	UINT br;
 	u8 buf[512];
 	vgm_size = 0;
-	
+
 	while(1){
 		fr = pf_read(buf, sizeof(buf), &br);
 		while(rcv_spi() != 0xFF);
@@ -223,8 +232,11 @@ int main(){
 		WaitVsync(60);
 	}
 
-	SpiRamWriteStringEntryFlash(0, PSTR("Select File ^"));
-	NextDir(NULL);
+    NextDir(NULL);
+    SpiRamWriteStringEntryFlash(0,PSTR(PLAYER_ROM_PATH));
+    if(load_vgm(0)==FR_OK && start_vgm(1)==0){
+        UpdateCurrentTitleFromLoadedVGM();play_state=PS_LOADED|PS_PLAYING;
+    }
 	SpiRamPrintString(4,0,(u32)(detected_ram-512),0,4);
 	SetRenderingParameters(33,16);
 
@@ -252,7 +264,7 @@ static void InputDeviceHandler(){//requires the kernel to *NOT* read controllers
 		Wait200ns();
 	JOYPAD_OUT_PORT&=~(_BV(JOYPAD_LATCH_PIN));//unlatch controllers
 
-	for(i=0; i<16; i++){//read button states from the shift registers 
+	for(i=0; i<16; i++){//read button states from the shift registers
 		joypad1_status_lo >>= 1;
 		joypad2_status_lo >>= 1;
 
@@ -262,7 +274,7 @@ static void InputDeviceHandler(){//requires the kernel to *NOT* read controllers
 			joypad1_status_lo |= (1<<15);
 		if((JOYPAD_IN_PORT&(1<<JOYPAD_DATA2_PIN)) == 0)
 			joypad2_status_lo |= (1<<15);
-		
+
 		JOYPAD_OUT_PORT |= _BV(JOYPAD_CLOCK_PIN);
 		for(u8 j=0; j<33+1; j++)//32 seems to glitch?
 			Wait200ns();
@@ -270,7 +282,7 @@ static void InputDeviceHandler(){//requires the kernel to *NOT* read controllers
 
 	if(joypad1_status_lo == (BTN_START+BTN_SELECT+BTN_Y+BTN_B) || joypad2_status_lo == (BTN_START+BTN_SELECT+BTN_Y+BTN_B))
 		SoftReset();
-	
+
 	for(i=0; i<8+1; i++)//wait 1.6us, any less and it glitches
 		Wait200ns();
 
@@ -415,7 +427,7 @@ static void PlayerInterface(){
 	if(lastbtn != 255){
 		u8 moff = 2+(lastbtn*2);
 		u8 xoff = (CONT_BAR_X/8)+(lastbtn*(CONT_BTN_W/8));
-		if((pad & BTN_Y)){//still holding?	
+		if((pad & BTN_Y)){//still holding?
 			SetTile(xoff+0,(CONT_BAR_Y/8)+0,pgm_read_byte(&pressed_map[moff++]));
 			SetTile(xoff+1,(CONT_BAR_Y/8)+0,pgm_read_byte(&pressed_map[moff]));
 			moff += (CONT_BAR_W/TILE_WIDTH)-1;
@@ -436,7 +448,7 @@ static void PlayerInterface(){
 			if(btn == 0){//previous
 
 			}else if(btn == 1){//restart
-				
+
 			}else if(btn == 2){//pause
 				if(play_state & PS_PAUSE)
 					play_state ^= PS_PAUSE;
@@ -572,21 +584,26 @@ static void UMPrintRam(u8 x, u8 y, char *s){
 }
 
 
-static void PrintSongTitle(u8 x, u8 y, u8 len){
-/*
-	SpiRamSeqReadStart((u8)(MOD_BASE >> 16), (u16)(MOD_BASE & 0xFFFF));
-	u8 i=0;
-	for(i=0; i<len; i++){
-		u8 c = SpiRamSeqReadU8();
-		if(c == 0)
-			break;
-		UMPrintChar(x + i, y, c);
-	}
-	SpiRamSeqReadEnd();
-	for(; i<len; i++){
-		SetTile(x+i,y,0);
-	}
-*/
+static u8 TitleReadByte(u32 address){
+    return SpiRamReadU8((u8)(address>>16),(u16)address);
+}
+static void UpdateCurrentTitleFromLoadedVGM(void){
+    char *title=(char*)accum_span;
+    u32 base=detected_ram-128UL;
+    if(!VgmGd3ReadField(TitleReadByte,VGM_BASE_ADDR,vgm_size,VGM_GD3_TRACK_EN,title,PLAYER_TITLE_BYTES)){
+        SpiRamReadInto(0,0,title,32);title[31]=0;
+    }
+    song_title_len=strlen(title);
+    SpiRamWriteFrom((u8)(base>>16),(u16)base,title,song_title_len+1);
+    song_title_scroll=song_title_tick=0;song_title_hold=PLAYER_TITLE_HOLD;
+}
+static void PrintSongTitle(u8 x,u8 y,u8 len){
+    u32 base=detected_ram-128UL;
+    for(u8 i=0;i<len;i++){
+        u8 index=PlayerTitleIndex(song_title_len,song_title_scroll,i,len);
+        if(index==PLAYER_TITLE_BLANK)SetTile(x+i,y,0);
+        else UMPrintChar(x+i,y,TitleReadByte(base+index));
+    }
 }
 
 
@@ -793,6 +810,12 @@ static void FileSelectWindow(){
 	while(1){
 		WaitVsync(1);
 		UpdateCursor(SCREEN_TILES_V*TILE_HEIGHT);
+#if PLAYER_NETWORK
+        if((pad & BTN_SR) && !(oldpad & BTN_SR)){
+            PlayerBrowseNetwork();
+            goto FILE_SELECT_END;
+        }
+#endif
 		u8 line = sprites[0].y/8;
 		u8 click = 0;
 		if(lastclick < 20)
@@ -823,6 +846,9 @@ static void FileSelectWindow(){
 		}else if(layer == 1){//SD load
 			u8 *as8 = (u8 *)accum_span;
 			DrawWindow(4,2,22,SCREEN_TILES_V-3,PSTR("Select File"),PSTR("Cancel"),NULL);//was -6
+#if PLAYER_NETWORK
+            PlayerTextFlash(19,2,PSTR("R:NET"));
+#endif
 			u8 fline = 0;
 			if(line < 4)
 				fline = (foff)?foff+1:0;
@@ -919,6 +945,7 @@ static void FileSelectWindow(){
 						}else { //file, try to play it
 	FRESULT fr = load_vgm(0);//load_vgm("TMNT.VGM");//load_vgm((char*)as8);
 	if(fr == FR_OK && start_vgm(1) == 0){
+        UpdateCurrentTitleFromLoadedVGM();
 		ff_mul	 = 1;
 		play_state = PS_LOADED | PS_PLAYING;
 	} else {
@@ -943,9 +970,9 @@ static void FileSelectWindow(){
 		}
 	}
 FILE_SELECT_END:
-	SpiRamCopyStringNoBuffer((u32)(detected_ram-64), 0, 64);//save currently playing file
+	/* Preserve the loaded title when browsing is cancelled. */
 	play_state &= ~PS_DRAWN;
-	PrintSongTitle((CONT_BAR_X/8),(CONT_BAR_Y/8)+2,20);
+	PrintSongTitle((CONT_BAR_X/8),(CONT_BAR_Y/8)+2,PLAYER_TITLE_COLUMNS);
 	if(sprites[0].y > 20)
 		sprites[0].y = 18;
 	WaitVsync(1);
@@ -1278,9 +1305,12 @@ static void update_2a03(){
 	if(!(play_state & PS_DRAWN)){
 		ClearVram();
 		DrawMap(5,0,buttons_map);
-		PrintSongTitle((CONT_BAR_X/8),(CONT_BAR_Y/8)+2,20);
+		PrintSongTitle((CONT_BAR_X/8),(CONT_BAR_Y/8)+2,PLAYER_TITLE_COLUMNS);
 		play_state |= PS_DRAWN;
-	}
+    }else if(PlayerTitleAdvance(song_title_len,PLAYER_TITLE_COLUMNS,
+                &song_title_scroll,&song_title_hold,&song_title_tick)){
+        PrintSongTitle(CONT_BAR_X/8,CONT_BAR_Y/8+2,PLAYER_TITLE_COLUMNS);
+    }
 	if((play_state & PS_PAUSE) || !(play_state & PS_PLAYING)){
 		SilenceBuffer();
 		goto DRAW_TIMER;
@@ -1903,5 +1933,10 @@ static inline void sweep_tick_one(u8 ch){
 static void clock_sweep_units(){
 	sweep_tick_one(0);
 	sweep_tick_one(1);
-
 }
+
+#if PLAYER_NETWORK
+static void PlayerPrepareNetwork(void){}
+static u8 PlayerStartNetworkFile(u32 size){vgm_size=size; if(start_vgm(1)) return 0; UpdateCurrentTitleFromLoadedVGM(); play_state=PS_LOADED|PS_PLAYING; return 1;}
+static void PlayerRestoreBundledFile(void){SpiRamWriteStringEntryFlash(0,PSTR(PLAYER_ROM_PATH)); if(load_vgm(0)==FR_OK) PlayerStartNetworkFile(vgm_size);}
+#endif
