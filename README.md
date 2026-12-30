@@ -4,7 +4,7 @@ A lightweight 2A03/NES APU player for **Uzebox**, capable of streaming **.VGM** 
 
 See discussion on the [Uzebox forums](https://uzebox.org/forums/viewtopic.php?t=11501)
 
-> **Status:** Working VGM player. **VGZ (gzip) is not yet implemented** (planned).
+> **Status:** Working VGM and VGZ (gzip) player.
 
 ---
 
@@ -30,7 +30,7 @@ See discussion on the [Uzebox forums](https://uzebox.org/forums/viewtopic.php?t=
 ## Usage
 
 1. Copy the single padded **`Uze2A03.uze`** to the SD card and boot it. The bundled NES diagnostic plays automatically.
-2. Open the browser for optional loose `.VGM` tracks or press R for Network. VGZ is not supported.
+2. Open the browser for optional loose `.VGM` and `.VGZ` tracks or press R for Network. A song may take up the SPI RAM less 17 KiB, unpacked: 111 KiB with 128 KiB. If it does not fit, the player says how much SPI RAM it requires.
 3. Controls: pause/play/FF, volume, skin. Timer shows MM:SS:ff.
 
 ## Technical Notes
@@ -44,7 +44,6 @@ See discussion on the [Uzebox forums](https://uzebox.org/forums/viewtopic.php?t=
 
 ## Roadmap
 
-- **VGZ** (gzip) decompression for compressed tracks.
 - Shared GD3 titles and scrolling are implemented.
 - More UI polish / playlist support.
 

@@ -1,4 +1,5 @@
 #include <avr/io.h>
+#include <util/delay_basic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <avr/pgmspace.h>
@@ -130,7 +131,8 @@ static u8 NES_REG[24];//$4000-$4017
 #define CPU_PER_SAMPLE_INT	(NES_CPU_HZ / AUDIO_RATE_HZ)	//113
 #define CPU_PER_SAMPLE_REM	(NES_CPU_HZ % AUDIO_RATE_HZ)	//13413
 
-#define VGM_BASE_ADDR	0x000400UL
+//The song is above the file window's list: 512 names of 32 bytes
+#define VGM_BASE_ADDR	0x004000UL
 static u32 vgm_size = 0;
 
 static u16 vgm_samples_to_event = 0;	//how many audio samples until next VGM event

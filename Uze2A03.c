@@ -2,6 +2,9 @@
 #include "player_common/player_input.h"
 #include "player_config.h"
 #include "player_common/vgm_metadata.h"
+static void ShowLoading(u16 kb);
+#define VGZ_PROGRESS ShowLoading
+#include "player_common/vgz_unpack.h"
 #include "player_common/title_scroll.h"
 #include "player_common/player_network_adapter.h"
 
@@ -126,6 +129,45 @@ static inline u8 dmc_read_rom(u16 addr){
 }
 
 
+//The SPI RAM routines leave the "transfer done" flag set. The SD driver trusts that
+//flag, so an interrupt at the start of its command could make the card miss it, and a
+//long file then failed to load now and then. Clear it before every sector; the linker
+//puts this around the SD driver (--wrap in the Makefile).
+u8 __real_disk_readp(u8 *buff, u32 lba, u16 ofs, u16 cnt);
+u8 __wrap_disk_readp(u8 *buff, u32 lba, u16 ofs, u16 cnt){
+	_delay_loop_1(8);//let a last byte finish
+	(void)SPSR;
+	(void)SPDR;
+	return __real_disk_readp(buff,lba,ofs,cnt);
+}
+
+
+typedef char vgz_work_fits[VGZ_WORK_BYTES <= sizeof(accum_span) ? 1 : -1];
+static void ShowLoading(u16 kb){
+	UMPrint(3,4,PSTR("LOADING:      KB LEFT"));
+	PrintInt(15,4,kb,0);
+}
+
+
+static u16 RamRequired(u32 song){//KB: the smallest SPI RAM that would do
+	u16 kb = 128;
+	while(kb < 32768U && song > ((u32)kb<<10)-VGM_BASE_ADDR-512UL)
+		kb <<= 1;
+	return kb;
+}
+
+
+static void TooBig(u32 need){
+	UMPrint(3,4,PSTR("INSUFFICIENT SPI RAM,"));
+	u16 kb = RamRequired(need);
+	u8 x = kb < 1000 ? 14 : kb < 10000 ? 15 : 16;//its last digit
+	PrintInt(x,5,kb,0);//clears five places, so before the text
+	UMPrint(3,5,PSTR("REQUIRES"));
+	UMPrint(x+2,5,PSTR("KB"));
+	WaitVsync(240);
+}
+
+
 static FRESULT load_vgm(u8 reload){
 	u8 *as8 = (u8 *)accum_span;
 	if(!reload)
@@ -139,7 +181,8 @@ static FRESULT load_vgm(u8 reload){
     u32 file_offset=strcmp_P((char*)as8,PSTR(PLAYER_ROM_PATH))==0?61952UL:0;
 	FRESULT fr = pf_open((const char *)as8);
 	if(fr) return fr;
-    if(fs.fsize<=file_offset || fs.fsize-file_offset>detected_ram-VGM_BASE_ADDR-512UL) return FR_DISK_ERR;
+    if(fs.fsize<=file_offset) return FR_DISK_ERR;
+    if(fs.fsize-file_offset>detected_ram-VGM_BASE_ADDR-512UL){TooBig(fs.fsize-file_offset);return FR_DISK_ERR;}
     fr=pf_lseek(file_offset);if(fr)return fr;
 
 	while(rcv_spi() != 0xFF);
@@ -171,6 +214,8 @@ static FRESULT load_vgm(u8 reload){
 		}
 		SpiRamSeqWriteEnd();
 		vgm_size += br;
+		if(!((u16)vgm_size & 0x7FFF))
+			ShowLoading((fs.fsize-file_offset-vgm_size)>>10);
 	}
 
 	return FR_OK;
@@ -560,7 +605,7 @@ static u8 LoadDirData(u8 entry){
 	DIR dir;
 	res = pf_opendir(&dir, (const char *)as8);
 	if(res == FR_OK){
-		while(1){
+		while(total_files < VGM_BASE_ADDR/32){
 			res = pf_readdir(&dir, &fno);
 			if(res != FR_OK || fno.fname[0] == 0)
 				break;
@@ -881,6 +926,15 @@ static u8 start_vgm(u8 looping){
 	reset_2a03();
 	vgm_wait = vgm_samples_to_event = vgm_frac_44100 = 0;
 
+	u8 packed = VgzUnpack(accum_span,VGM_BASE_ADDR,&vgm_size,detected_ram-512UL);
+	if(packed == VGZ_TOO_BIG)
+		TooBig(vgm_size);
+	else if(packed){
+		UMPrint(3,4,PSTR("DAMAGED VGZ FILE     "));
+		WaitVsync(120);
+	}
+	if(packed)
+		return 5;
 	if(vgm_size < 0x40)
 		return 2;
 	vgm_stream_open(VGM_BASE_ADDR, vgm_size);
