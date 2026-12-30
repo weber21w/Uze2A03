@@ -79,7 +79,6 @@ Compatibility can depend on:
 
 The following are not currently supported:
 
-* Compressed VGZ files
 * NSF and NSFe files
 * PAL 2A07 clock emulation
 * Famicom Disk System audio
@@ -90,7 +89,7 @@ The following are not currently supported:
 * Sunsoft 5B audio
 * Other cartridge expansion sound hardware
 
-VGZ files must be decompressed into ordinary VGM files before being copied to the SD card.
+VGZ files are unpacked in the SPI RAM when they are loaded. The unpacked song has to fit there.
 
 VGM files containing commands for additional sound chips may load, but only standard NES 2A03 APU register writes are reproduced.
 
@@ -145,7 +144,7 @@ The previous-song, restart, and next-song controls are reserved for future playl
 
 Most of the detected SPI RAM is available for the currently loaded VGM file.
 
-A standard 128 KiB expansion can load VGM files slightly smaller than 128 KiB. Larger SPI RAM configurations permit larger songs and DPCM data.
+A standard 128 KiB expansion can load VGM files of up to 111 KiB (for VGZ, the unpacked size). The rest holds the file list. Larger SPI RAM configurations permit larger songs and DPCM data.
 
 ==SD Card Layout==
 

@@ -27,15 +27,22 @@ static void PlayerNetworkMessage(const char *s){
     ClearVram();PlayerTextFlash(1,0,player_network_heading);PlayerTextFlash(2,3,s);
     PlayerTextFlash(2,12,PSTR("B: cancel / back"));
 }
+// The kernel reads its counter one byte at a time, and the interrupt may count in
+// between: 0x1FF could read as 0x2FF. Read until two agree.
+static u16 PlayerNetworkFrames(void){
+    u16 a=GetVsyncCounter(),b;
+    while((b=GetVsyncCounter())!=a)a=b;
+    return a;
+}
 static u8 PlayerNetworkRequest(u8 op,const u8 *body,u8 len){
     uf_client *c=&player_network_work->link;
     if(!uf_client_begin(c,op,body,len,PlayerNetworkPut,0))return UF_BAD_REQUEST;
-    u16 start=GetVsyncCounter(),last=start;
+    u16 start=PlayerNetworkFrames(),last=start;
     while(c->status==UF_PENDING){
         s16 byte;
         while((byte=UzenetPlatformUartGet())>=0)uf_client_feed(c,(u8)byte);
         if(c->status!=UF_PENDING)break;
-        u16 now=GetVsyncCounter();
+        u16 now=PlayerNetworkFrames();
         if(now!=last){
             last=now;
             if(PlayerNetworkPollInput()&BTN_B){c->status=UF_CANCELLED;break;}

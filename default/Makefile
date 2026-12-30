@@ -38,6 +38,8 @@ ASMFLAGS += -x assembler-with-cpp -Wa,-gdwarf2
 LDFLAGS = $(COMMON)
 LDFLAGS += -Wl,-Map=$(PROJECT).map
 LDFLAGS += -Wl,-gc-sections
+## Clears a stale SPI flag before each SD sector, see Uze2A03.c
+LDFLAGS += -Wl,--wrap=disk_readp
 
 
 ## Intel Hex file production flags
